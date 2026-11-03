@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app's dark canvas behind the launch mark. Kept in step with
+         SPLASH_BACKGROUND in scripts/generate_icons.py and the iOS launch
+         storyboard. -->
+    <color name="splash_background">#0E1117</color>
+</resources>

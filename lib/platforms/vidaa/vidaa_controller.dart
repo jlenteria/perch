@@ -1,0 +1,255 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:mqtt_client/mqtt_client.dart';
+import 'package:mqtt_client/mqtt_server_client.dart';
+
+import '../../core/errors/tv_exception.dart';
+import '../../core/models/remote_key.dart';
+import '../../core/models/tv_app.dart';
+import '../../core/models/tv_source.dart';
+import '../../core/tv_controller.dart';
+
+/// Hisense VIDAA TVs and VIDAA-based brands such as DeVant.
+///
+/// The TV runs an MQTT broker on port 36669 with fixed credentials. Older
+/// firmware (VIDAA U2/U3) accepts plain MQTT; newer firmware that requires
+/// TLS client certificates is not supported yet.
+///
+/// Switching inputs is a service exchange rather than a key: the TV answers a
+/// `sourcelist` request on its mobile topic and applies `changesource` without
+/// replying, so this driver is the one that reads back.
+class VidaaController extends TvController {
+  VidaaController(super.device);
+
+  static const port = 36669;
+
+  static const _username = 'hisenseservice';
+  static const _password = 'multimqttservice';
+  static const _remoteId = 'XX:XX:XX:XX:XX:XA';
+  static const _uiService = '/remoteapp/tv/ui_service/$_remoteId\$normal';
+  static const _sendKeyTopic =
+      '/remoteapp/tv/remote_service/$_remoteId\$normal/actions/sendkey';
+
+  /// Replies arrive on a topic containing this app's session token, which the
+  /// broker assigns, so the subscription is broad and answers are matched by
+  /// the action they belong to.
+  static const _replyFilter = '/remoteapp/mobile/#';
+  static const _replyMarker = '/ui_service/data/';
+  static const _requestTimeout = Duration(seconds: 5);
+
+  static const _keyCodes = {
+    RemoteKey.power: 'KEY_POWER',
+    RemoteKey.up: 'KEY_UP',
+    RemoteKey.down: 'KEY_DOWN',
+    RemoteKey.left: 'KEY_LEFT',
+    RemoteKey.right: 'KEY_RIGHT',
+    RemoteKey.ok: 'KEY_OK',
+    RemoteKey.back: 'KEY_RETURNS',
+    RemoteKey.home: 'KEY_HOME',
+    RemoteKey.menu: 'KEY_MENU',
+    RemoteKey.exit: 'KEY_EXIT',
+    RemoteKey.info: 'KEY_INFO',
+    RemoteKey.volumeUp: 'KEY_VOLUMEUP',
+    RemoteKey.volumeDown: 'KEY_VOLUMEDOWN',
+    RemoteKey.mute: 'KEY_MUTE',
+    RemoteKey.channelUp: 'KEY_CHANNELUP',
+    RemoteKey.channelDown: 'KEY_CHANNELDOWN',
+    RemoteKey.num0: 'KEY_0',
+    RemoteKey.num1: 'KEY_1',
+    RemoteKey.num2: 'KEY_2',
+    RemoteKey.num3: 'KEY_3',
+    RemoteKey.num4: 'KEY_4',
+    RemoteKey.num5: 'KEY_5',
+    RemoteKey.num6: 'KEY_6',
+    RemoteKey.num7: 'KEY_7',
+    RemoteKey.num8: 'KEY_8',
+    RemoteKey.num9: 'KEY_9',
+  };
+
+  /// `launchapp` payloads, as sent by Hisense's RemoteNOW app. `urlType` 37
+  /// marks a built-in VIDAA app addressed by its short name.
+  static const _apps = {
+    TvApp.netflix: {
+      'name': 'Netflix',
+      'urlType': 37,
+      'storeType': 0,
+      'url': 'netflix',
+    },
+    TvApp.youtube: {
+      'name': 'YouTube',
+      'urlType': 37,
+      'storeType': 0,
+      'url': 'youtube',
+    },
+  };
+
+  static const _connectionLost = TvProtocolException(
+    'The connection to the TV dropped. It may have gone to standby. Try again.',
+    title: 'Connection lost',
+  );
+
+  MqttServerClient? _client;
+
+  // Owned by the session: closeConnection cancels it, not openConnection.
+  // ignore: cancel_subscriptions
+  StreamSubscription<List<MqttReceivedMessage<MqttMessage>>>? _updates;
+
+  /// One request is outstanding per action; the picker is modal, so two
+  /// `sourcelist` replies can never be confused for each other.
+  final _pending = <String, Completer<String>>{};
+
+  @override
+  bool supportsKey(RemoteKey key) => _keyCodes.containsKey(key);
+
+  @override
+  bool get supportsSources => true;
+
+  @override
+  bool supportsApp(TvApp app) => _apps.containsKey(app);
+
+  /// Like `changesource`, the TV opens the app without replying.
+  @override
+  Future<void> launchApp(TvApp app) async {
+    _publishAction('launchapp', jsonEncode(_apps[app]));
+  }
+
+  @override
+  Future<void> openConnection() async {
+    final clientId = 'perch-${Random().nextInt(1 << 32).toRadixString(16)}';
+    final client = MqttServerClient.withPort(device.host, clientId, port)
+      ..logging(on: false)
+      ..keepAlivePeriod = 30
+      ..connectTimeoutPeriod = 4000
+      ..setProtocolV311()
+      ..onDisconnected = _handleDisconnected;
+    _client = client;
+
+    try {
+      await client.connect(_username, _password);
+    } on NoConnectionException {
+      throw TvUnreachableException(device.host);
+    }
+
+    final state = client.connectionStatus;
+    if (state?.state != MqttConnectionState.connected) {
+      throw const TvProtocolException(
+        'The TV turned down the remote connection. Some newer VIDAA firmware '
+        "only accepts encrypted remotes, which Perch doesn't support yet.",
+        title: 'Connection refused',
+      );
+    }
+
+    // Listening is what makes a reply deliverable, so it has to be attached
+    // before the request that waits for one.
+    client.subscribe(_replyFilter, MqttQos.atMostOnce);
+    _updates = client.updates?.listen(_handleMessages);
+  }
+
+  @override
+  Future<void> transmit(RemoteKey key) async {
+    final code = _keyCodes[key];
+    if (code != null) _publish(_sendKeyTopic, code);
+  }
+
+  @override
+  Future<List<TvSource>> fetchSources() async =>
+      TvSource.parse(await _request('sourcelist'));
+
+  /// The TV changes input silently, so there is nothing to await here.
+  @override
+  Future<void> selectSource(TvSource source) async {
+    _publishAction('changesource', jsonEncode({'sourceid': source.id}));
+  }
+
+  Future<String> _request(String action) {
+    final client = _client;
+    if (client == null) {
+      return Future.error(_connectionLost);
+    }
+    if (_pending.containsKey(action)) {
+      return Future.error(
+        const TvProtocolException(
+          'Still waiting for the TV to answer the last request. Give it a '
+          'moment, then try again.',
+          title: 'TV is busy',
+        ),
+      );
+    }
+
+    final completer = _pending[action] = Completer<String>();
+    _publishAction(action);
+
+    return completer.future.timeout(
+      _requestTimeout,
+      onTimeout: () {
+        // Drop the entry first: a late reply or a disconnect must not complete
+        // a future nobody is waiting on any more.
+        _pending.remove(action);
+        throw const TvProtocolException(
+          "The TV didn't answer in time. Check that it's still on, then try "
+          'again.',
+          title: 'No answer from the TV',
+        );
+      },
+    );
+  }
+
+  void _publishAction(String action, [String payload = '']) =>
+      _publish('$_uiService/actions/$action', payload);
+
+  void _publish(String topic, String payload) {
+    final builder = MqttClientPayloadBuilder()..addUTF8String(payload);
+    _client!.publishMessage(topic, MqttQos.atMostOnce, builder.payload!);
+  }
+
+  void _handleMessages(List<MqttReceivedMessage<MqttMessage>> received) {
+    for (final message in received) {
+      final action = _replyAction(message.topic);
+      if (action == null) continue;
+      final publish = message.payload;
+      if (publish is! MqttPublishMessage) continue;
+      final pending = _pending.remove(action);
+      if (pending == null || pending.isCompleted) continue;
+      pending.complete(
+        MqttPublishPayload.bytesToStringAsString(publish.payload.message),
+      );
+    }
+  }
+
+  /// The trailing path segment of a reply topic is the action it answers.
+  static String? _replyAction(String topic) {
+    final index = topic.lastIndexOf(_replyMarker);
+    if (index < 0) return null;
+    final action = topic.substring(index + _replyMarker.length);
+    return action.isEmpty ? null : action;
+  }
+
+  void _handleDisconnected() {
+    _failPending();
+    reportConnectionLost();
+  }
+
+  void _failPending() {
+    for (final pending in _pending.values) {
+      if (!pending.isCompleted) {
+        pending.completeError(_connectionLost);
+      }
+    }
+    _pending.clear();
+  }
+
+  @override
+  Future<void> closeConnection() async {
+    final client = _client;
+    final updates = _updates;
+    _client = null;
+    _updates = null;
+    _failPending();
+    await updates?.cancel();
+    if (client == null) return;
+    client.onDisconnected = null;
+    client.disconnect();
+  }
+}
