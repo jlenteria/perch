@@ -3,7 +3,7 @@ UNIT ?=
 DEVICE ?=
 APP ?= perch
 # The name a release artefact carries, as opposed to the bundle's folder name.
-APP_NAME ?= Perch
+APP_NAME ?= perch
 BUNDLE_ID ?= com.bling.perch
 PYTHON ?= python3
 STAGED ?= build/macos/Build/Products/Release/$(APP).app
