@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:developer' as developer;
 import 'dart:math';
 
 import 'package:mqtt_client/mqtt_client.dart';
@@ -154,8 +155,14 @@ class VidaaController extends TvController {
   }
 
   @override
-  Future<List<TvSource>> fetchSources() async =>
-      TvSource.parse(await _request('sourcelist'));
+  Future<List<TvSource>> fetchSources() async {
+    final reply = await _request('sourcelist');
+    final sources = TvSource.parse(reply);
+    if (sources.isEmpty) {
+      developer.log('No sources in reply: $reply', name: 'VidaaController');
+    }
+    return sources;
+  }
 
   /// The TV changes input silently, so there is nothing to await here.
   @override
@@ -188,9 +195,9 @@ class VidaaController extends TvController {
         // a future nobody is waiting on any more.
         _pending.remove(action);
         throw const TvProtocolException(
-          "The TV didn't answer in time. Check that it's still on, then try "
-          'again.',
-          title: 'No answer from the TV',
+          'The TV accepted the connection but its remote service did not '
+          'answer. Restarting the TV usually brings that service back.',
+          title: 'TV not answering',
         );
       },
     );
@@ -210,11 +217,15 @@ class VidaaController extends TvController {
       if (action == null) continue;
       final publish = message.payload;
       if (publish is! MqttPublishMessage) continue;
+      final body = MqttPublishPayload.bytesToStringAsString(
+        publish.payload.message,
+      );
+      // Some firmware acknowledges on the reply topic before sending the data;
+      // an empty ack must not answer the request in its place.
+      if (body.trim().isEmpty) continue;
       final pending = _pending.remove(action);
       if (pending == null || pending.isCompleted) continue;
-      pending.complete(
-        MqttPublishPayload.bytesToStringAsString(publish.payload.message),
-      );
+      pending.complete(body);
     }
   }
 

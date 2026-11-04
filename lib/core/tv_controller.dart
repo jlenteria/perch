@@ -119,11 +119,11 @@ abstract class TvController {
 
   /// Runs [command] on an open connection. A failed command closes the
   /// transport, so the next one starts from a fresh session.
-  Future<void> _perform(Future<void> Function() command) async {
+  Future<T> _perform<T>(Future<T> Function() command) async {
     await connect();
     if (!isConnected) throw _error ?? TvUnreachableException(device.host);
     try {
-      await command();
+      return await command();
     } on TvUnsupportedException {
       // The TV answered, it just cannot do this (e.g. the app is missing),
       // so the session is still good.
@@ -162,10 +162,27 @@ abstract class TvController {
   /// single source key.
   bool get supportsSources => false;
 
-  /// The TV's current inputs. Only meaningful when [supportsSources].
+  /// The TV's inputs, connecting first if needed. Throws [TvException] on
+  /// failure, including when the platform has no list to read.
+  Future<List<TvSource>> getSources() async {
+    // Checked before connecting, like a button the TV does not have: a platform
+    // that shares no list should say so without opening a socket to find out.
+    if (!supportsSources) throw _noSources();
+    return _perform(fetchSources);
+  }
+
+  /// Makes [source] the active input, connecting first if needed.
+  Future<void> chooseSource(TvSource source) async {
+    if (!supportsSources) throw _noSources();
+    await _perform(() => selectSource(source));
+  }
+
+  /// Reads the input list from the TV. Only called when [supportsSources].
+  @protected
   Future<List<TvSource>> fetchSources() async => throw _noSources();
 
-  /// Makes [source] the active input. Only meaningful when [supportsSources].
+  /// Tells the TV to switch to [source]. Only called when [supportsSources].
+  @protected
   Future<void> selectSource(TvSource source) async => throw _noSources();
 
   /// Whether this platform can open [app] directly. Opt-in, like sources.

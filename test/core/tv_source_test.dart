@@ -42,6 +42,40 @@ void main() {
     },
   );
 
+  test('falls back to the internal name when the display name is blank', () {
+    const reply = '[{"sourceid":"3","sourcename":"HDMI1","displayname":""}]';
+
+    expect(TvSource.parse(reply), const [TvSource(id: '3', name: 'HDMI1')]);
+  });
+
+  test('reads camelCase keys', () {
+    const reply = '[{"sourceId":"5","displayName":"HDMI 3","isSignal":1}]';
+
+    expect(TvSource.parse(reply), const [
+      TvSource(id: '5', name: 'HDMI 3', hasSignal: true),
+    ]);
+  });
+
+  test('unwraps a list sent as a JSON-encoded string', () {
+    const reply = r'"[{\"sourceid\":\"1\",\"displayname\":\"Live TV\"}]"';
+
+    expect(TvSource.parse(reply), const [TvSource(id: '1', name: 'Live TV')]);
+  });
+
+  test('does not mistake a nested array inside an entry for the list', () {
+    const reply = '''
+      [
+        {"sourceid":"1","displayname":"TV","tags":[{"a":1}]},
+        {"sourceid":"2","displayname":"AV"}
+      ]
+    ''';
+
+    expect(TvSource.parse(reply), const [
+      TvSource(id: '1', name: 'TV'),
+      TvSource(id: '2', name: 'AV'),
+    ]);
+  });
+
   test('accepts numeric source ids', () {
     const reply = '[{"sourceid":4,"sourcename":"HDMI40000"}]';
 

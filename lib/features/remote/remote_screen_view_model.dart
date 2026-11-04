@@ -92,9 +92,9 @@ class RemoteScreenViewModel extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<List<TvSource>> fetchSources() => _tv.fetchSources();
+  Future<List<TvSource>> fetchSources() => _tv.getSources();
 
-  Future<void> selectSource(TvSource source) => _tv.selectSource(source);
+  Future<void> selectSource(TvSource source) => _tv.chooseSource(source);
 
   /// The first attempt is scheduled after the frame that built this screen, so
   /// it can outlive a fast pop.

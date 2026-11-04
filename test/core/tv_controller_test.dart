@@ -18,6 +18,8 @@ class _FakeController extends TvController {
     this.launchError,
     this.openGate,
     this.reportsPairing = false,
+    this.withSources = false,
+    this.sourceError,
   }) : super(_device);
 
   static const _device = TvDevice(
@@ -43,16 +45,40 @@ class _FakeController extends TvController {
   /// real ones do.
   final bool reportsPairing;
 
+  /// Whether this fake TV publishes an input list, as VIDAA does.
+  final bool withSources;
+  final Object? sourceError;
+
   int openCount = 0;
   int closeCount = 0;
+  int sourceFetches = 0;
   final sent = <RemoteKey>[];
   final launched = <TvApp>[];
+  final picked = <TvSource>[];
+
+  static const _sources = [TvSource(id: 'hdmi1', name: 'HDMI 1')];
 
   @override
   bool supportsKey(RemoteKey key) => !unsupported.contains(key);
 
   @override
   bool supportsApp(TvApp app) => apps.contains(app);
+
+  @override
+  bool get supportsSources => withSources;
+
+  @override
+  Future<List<TvSource>> fetchSources() async {
+    sourceFetches++;
+    if (sourceError case final error?) throw error;
+    return _sources;
+  }
+
+  @override
+  Future<void> selectSource(TvSource source) async {
+    if (sourceError case final error?) throw error;
+    picked.add(source);
+  }
 
   @override
   Future<void> launchApp(TvApp app) async {
@@ -231,15 +257,59 @@ void main() {
 
     expect(controller.supportsSources, isFalse);
     await expectLater(
-      controller.fetchSources(),
+      controller.getSources(),
       throwsA(isA<TvUnsupportedException>()),
     );
     await expectLater(
-      controller.selectSource(source),
+      controller.chooseSource(source),
       throwsA(isA<TvUnsupportedException>()),
     );
-    expect(controller.openCount, 0);
+    expect(
+      controller.openCount,
+      0,
+      reason: 'a TV that shares no list is told so without opening a socket',
+    );
   });
+
+  test('reading inputs connects lazily', () async {
+    final controller = _FakeController(withSources: true);
+
+    expect(await controller.getSources(), _FakeController._sources);
+
+    expect(controller.isConnected, isTrue);
+    expect(controller.sourceFetches, 1);
+  });
+
+  test('switching input connects lazily', () async {
+    final controller = _FakeController(withSources: true);
+    const source = TvSource(id: 'hdmi2', name: 'HDMI 2');
+
+    await controller.chooseSource(source);
+
+    expect(controller.isConnected, isTrue);
+    expect(controller.picked, [source]);
+  });
+
+  test(
+    'a failed source read closes the session like any other command',
+    () async {
+      final controller = _FakeController(
+        withSources: true,
+        sourceError: const SocketException('reset'),
+      );
+
+      await expectLater(
+        controller.getSources(),
+        throwsA(isA<TvUnreachableException>()),
+      );
+      expect(controller.status.value, ConnectionStatus.failed);
+      expect(
+        controller.closeCount,
+        1,
+        reason: 'the next read starts from a fresh session',
+      );
+    },
+  );
 
   test('the first attempt is a connect, not a retry', () async {
     final gate = Completer<void>();

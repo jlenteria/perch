@@ -5,9 +5,9 @@ class TvSource {
   const TvSource({required this.id, required this.name, this.hasSignal});
 
   factory TvSource.fromJson(Map<Object?, Object?> json) => TvSource(
-    id: '${json['sourceid']}',
-    name: (json['displayname'] ?? json['sourcename']) as String,
-    hasSignal: switch (json['is_signal']) {
+    id: '${_first(json, _idKeys)}',
+    name: _name(json)!,
+    hasSignal: switch (json['is_signal'] ?? json['isSignal']) {
       '1' || 1 || true => true,
       '0' || 0 || false => false,
       _ => null,
@@ -31,14 +31,7 @@ class TvSource {
   /// yields an empty list, which lets the picker say "no sources" instead of
   /// showing a partial or garbled list.
   static List<TvSource> parse(String payload) {
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(payload);
-    } on FormatException {
-      return const [];
-    }
-
-    final entries = _sourceList(decoded);
+    final entries = _sourceList(_decode(payload));
     if (entries == null) return const [];
 
     return [
@@ -50,10 +43,50 @@ class TvSource {
 
   static const _listKeys = ['sourcelist', 'sourceList', 'sources'];
 
+  static const _idKeys = ['sourceid', 'sourceId'];
+
+  /// Display names win, but firmware sends an empty one for inputs the user
+  /// never renamed, so blanks fall through to the internal name.
+  static const _nameKeys = [
+    'displayname',
+    'displayName',
+    'sourcename',
+    'sourceName',
+  ];
+
+  /// Some firmware sends the list as a JSON-encoded string, so string results
+  /// are decoded again.
+  static Object? _decode(String payload) {
+    Object? decoded = payload;
+    for (var depth = 0; depth < 3 && decoded is String; depth++) {
+      try {
+        decoded = jsonDecode(decoded);
+      } on FormatException {
+        return null;
+      }
+    }
+    return decoded;
+  }
+
+  static Object? _first(Map<Object?, Object?> entry, List<String> keys) {
+    for (final key in keys) {
+      final value = entry[key];
+      if (value != null) return value;
+    }
+    return null;
+  }
+
+  static String? _name(Map<Object?, Object?> entry) {
+    for (final key in _nameKeys) {
+      final value = entry[key];
+      if (value is String && value.trim().isNotEmpty) return value.trim();
+    }
+    return null;
+  }
+
   static bool _isSource(Map<Object?, Object?> entry) {
-    if (!entry.containsKey('sourceid')) return false;
-    final name = entry['displayname'] ?? entry['sourcename'];
-    return name is String && name.isNotEmpty;
+    final id = _first(entry, _idKeys);
+    return id != null && '$id'.isNotEmpty && _name(entry) != null;
   }
 
   /// Depth-first search for the array of source entries.
@@ -70,6 +103,9 @@ class TvSource {
       return null;
     }
     if (node is List<Object?>) {
+      if (node.any((e) => e is Map<Object?, Object?> && _isSource(e))) {
+        return node;
+      }
       for (final child in node) {
         final found = _sourceList(child);
         if (found != null) return found;
