@@ -1,6 +1,8 @@
 import '../core/models/tv_platform.dart';
 import 'android_tv/pairing_client.dart';
 import 'android_tv/remote_session.dart';
+import 'eshare/eshare_controller.dart';
+import 'eshare/eshare_driver.dart';
 import 'lg/lg_controller.dart';
 import 'roku/roku_controller.dart';
 import 'samsung/samsung_controller.dart';
@@ -95,11 +97,26 @@ abstract final class PlatformPorts {
     ),
   ];
 
+  static const eshare = [
+    TvPort(
+      port: EShareController.port,
+      protocol: 'TCP',
+      service: 'EShare remote commands',
+    ),
+    TvPort(
+      port: EShareDriver.httpPort,
+      protocol: 'TCP',
+      service: 'EShare web server (device name)',
+    ),
+    TvPort(port: 48689, protocol: 'UDP', service: 'EShare discovery'),
+  ];
+
   static List<TvPort> forPlatform(TvPlatform platform) => switch (platform) {
     TvPlatform.vidaa => vidaa,
     TvPlatform.androidTv => androidTv,
     TvPlatform.roku => roku,
     TvPlatform.samsung => samsung,
     TvPlatform.lg => lg,
+    TvPlatform.eshare => eshare,
   };
 }

@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:perch/core/models/remote_key.dart';
+import 'package:perch/core/models/tv_brand.dart';
 import 'package:perch/core/models/tv_device.dart';
 import 'package:perch/core/models/tv_platform.dart';
 
@@ -12,13 +13,30 @@ void main() {
       credential: 'secret',
     );
 
+    const branded = TvDevice(
+      name: 'Haier TV',
+      host: '10.0.0.6',
+      platform: TvPlatform.androidTv,
+      brand: TvBrand.haier,
+    );
+
     test('survives a JSON round trip', () {
       expect(TvDevice.fromJson(device.toJson()), device);
+      expect(TvDevice.fromJson(branded.toJson()), branded);
     });
 
     test('omits a missing credential from JSON', () {
       final json = device.copyWith().toJson()..remove('credential');
       expect(TvDevice.fromJson(json).credential, isNull);
+    });
+
+    test('omits a missing brand from JSON', () {
+      expect(device.toJson().containsKey('brand'), isFalse);
+    });
+
+    test('shows the brand ahead of the platform', () {
+      expect(branded.platformLabel, 'Haier');
+      expect(branded.platformDescription, 'Haier · Android TV / Google TV');
     });
 
     test('id combines platform and host', () {

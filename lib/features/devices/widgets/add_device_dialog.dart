@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../../core/layout/perch_layout.dart';
+import '../../../core/models/tv_brand.dart';
 import '../../../core/models/tv_device.dart';
 import '../../../core/models/tv_platform.dart';
 import '../../../core/theme/perch_motion.dart';
@@ -43,18 +44,31 @@ class AddDeviceViewModel extends ChangeNotifier {
 
   /// Null means auto-detect.
   TvPlatform? _platform;
+
+  /// Set when the user picked a known brand instead of a protocol.
+  TvBrand? _brand;
   bool _isDetecting = false;
   String? _hostError;
   String? _detectionError;
   bool _disposed = false;
 
   TvPlatform? get platform => _platform;
+  TvBrand? get brand => _brand;
   bool get isDetecting => _isDetecting;
   String? get hostError => _hostError;
   String? get detectionError => _detectionError;
 
   void selectPlatform(TvPlatform? value) {
     _platform = value;
+    _brand = null;
+    _notify();
+  }
+
+  /// Picks a brand's known protocol. Auto-detect stays available for TVs whose
+  /// model is not listed.
+  void selectBrand(TvBrand value) {
+    _brand = value;
+    _platform = value.fallbackPlatform;
     _notify();
   }
 
@@ -71,11 +85,15 @@ class AddDeviceViewModel extends ChangeNotifier {
     final name = nameController.text.trim();
 
     final platform = _platform;
+    final brand = _brand;
     if (platform != null) {
       return TvDevice(
-        name: name.isEmpty ? platform.defaultDeviceName : name,
+        name: name.isEmpty
+            ? brand?.defaultDeviceName ?? platform.defaultDeviceName
+            : name,
         host: host,
         platform: platform,
+        brand: brand,
       );
     }
 
@@ -127,6 +145,7 @@ class _AddDeviceDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final viewModel = context.watch<AddDeviceViewModel>();
     final platform = viewModel.platform;
+    final brand = viewModel.brand;
     final pad = PerchLayout.dialogPadding(context);
     return AlertDialog(
       insetPadding: PerchLayout.dialogInsets(context),
@@ -179,7 +198,10 @@ class _AddDeviceDialog extends StatelessWidget {
               controller: viewModel.nameController,
               textCapitalization: TextCapitalization.words,
               decoration: InputDecoration(
-                hintText: platform?.defaultDeviceName ?? 'e.g. Bedroom TV',
+                hintText:
+                    brand?.defaultDeviceName ??
+                    platform?.defaultDeviceName ??
+                    'e.g. Bedroom TV',
               ),
             ),
             const SizedBox(height: 16),
@@ -194,17 +216,27 @@ class _AddDeviceDialog extends StatelessWidget {
                   selected: platform == null,
                   onTap: () => viewModel.selectPlatform(null),
                 ),
+                for (final option in TvBrand.values)
+                  _PlatformChip(
+                    label: option.label,
+                    icon: Icons.tv_rounded,
+                    selected: brand == option,
+                    onTap: () => viewModel.selectBrand(option),
+                  ),
                 for (final option in TvPlatform.values)
                   _PlatformChip(
                     label: option.shortLabel,
-                    selected: platform == option,
+                    selected: brand == null && platform == option,
                     onTap: () => viewModel.selectPlatform(option),
                   ),
               ],
             ),
             const SizedBox(height: 10),
             Text(
-              platform == null
+              brand != null
+                  ? '${brand.label} · ${brand.fallbackPlatform.label} · '
+                        '${brand.fallbackPlatform.transport}'
+                  : platform == null
                   ? 'Perch probes the address and recognises the platform.'
                   : '${platform.label} · ${platform.transport}',
               style: const TextStyle(

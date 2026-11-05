@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:perch/core/models/tv_brand.dart';
 import 'package:perch/core/models/tv_device.dart';
 import 'package:perch/core/models/tv_platform.dart';
 import 'package:perch/features/devices/widgets/add_device_dialog.dart';
@@ -65,5 +66,40 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(added, device);
+  });
+
+  testWidgets('adds a Haier TV from the brand shortcut', (tester) async {
+    TvDevice? added;
+    await tester.pumpWidget(harness((device) => added = device));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField).first, '192.168.1.21');
+    await tester.ensureVisible(find.text('Haier'));
+    await tester.tap(find.text('Haier'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add TV'));
+    await tester.pumpAndSettle();
+
+    expect(added?.platform, TvPlatform.androidTv);
+    expect(added?.brand, TvBrand.haier);
+    expect(added?.name, 'Haier TV');
+  });
+
+  testWidgets('adds a generic Smart TV as EShare', (tester) async {
+    TvDevice? added;
+    await tester.pumpWidget(harness((device) => added = device));
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextFormField).first, '192.168.1.22');
+    await tester.ensureVisible(find.text('Smart TV'));
+    await tester.tap(find.text('Smart TV'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add TV'));
+    await tester.pumpAndSettle();
+
+    expect(added?.platform, TvPlatform.eshare);
+    expect(added?.brand, TvBrand.smartTv);
   });
 }

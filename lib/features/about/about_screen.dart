@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_info.dart';
 import '../../core/models/tv_app.dart';
+import '../../core/models/tv_brand.dart';
 import '../../core/models/tv_platform.dart';
 import '../../core/theme/perch_theme.dart';
 import '../../core/widgets/entrance.dart';
@@ -401,6 +402,10 @@ class _PlatformCard extends StatelessWidget {
       platform,
     ).discoveryPorts.join(', ');
     final apps = TvApp.values.map((a) => a.label).join(' & ');
+    final brands = [
+      for (final brand in TvBrand.values)
+        if (brand.fallbackPlatform == platform) brand.label,
+    ];
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(PerchStyle.radiusCard),
       side: const BorderSide(color: PerchColors.border),
@@ -485,6 +490,28 @@ class _PlatformCard extends StatelessWidget {
               ],
             ),
           ),
+          if (brands.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                const Icon(
+                  Icons.business_rounded,
+                  size: 15,
+                  color: PerchColors.textFaint,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    'Known brands: ${brands.join(', ')}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: PerchColors.textMuted,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [

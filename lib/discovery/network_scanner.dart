@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../core/errors/tv_exception.dart';
+import '../core/models/tv_brand.dart';
 import '../core/models/tv_device.dart';
 import '../platforms/platform_registry.dart';
 import '../platforms/tv_platform_driver.dart';
@@ -77,6 +78,7 @@ class NetworkScanner {
           name: name ?? driver.platform.defaultDeviceName,
           host: host,
           platform: driver.platform,
+          brand: TvBrand.fromName(name),
         );
       }
     }

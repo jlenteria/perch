@@ -31,6 +31,12 @@ enum TvPlatform {
     shortLabel: 'webOS',
     transport: 'SSAP · WebSocket',
     defaultDeviceName: 'LG TV',
+  ),
+  eshare(
+    label: 'EShare Smart TV (Haier / CVTE)',
+    shortLabel: 'EShare',
+    transport: 'EShare · TCP',
+    defaultDeviceName: 'Smart TV',
   );
 
   const TvPlatform({

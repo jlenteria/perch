@@ -49,6 +49,21 @@ void main() {
     }
   });
 
+  testWidgets('lists each brand under the platform it uses', (tester) async {
+    useTallWindow(tester);
+    await tester.pumpWidget(const MaterialApp(home: AboutScreen()));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text(TvPlatform.androidTv.label));
+    await tester.pumpAndSettle();
+    expect(find.text('Known brands: Haier'), findsOneWidget);
+
+    await tester.ensureVisible(find.text(TvPlatform.eshare.label));
+    await tester.tap(find.text(TvPlatform.eshare.label));
+    await tester.pumpAndSettle();
+    expect(find.text('Known brands: Smart TV'), findsOneWidget);
+  });
+
   testWidgets('shows the support email and copies it', (tester) async {
     useTallWindow(tester);
 

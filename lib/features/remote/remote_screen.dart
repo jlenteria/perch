@@ -212,7 +212,7 @@ class _RemoteHeader extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '${device.platform.shortLabel} · ${device.host}',
+                    '${device.platformLabel} · ${device.host}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: PerchStyle.mono.copyWith(fontSize: 11.5),
@@ -268,7 +268,7 @@ class _RemoteFooter extends StatelessWidget {
             ],
             Expanded(
               child: Text(
-                device.platform.label,
+                device.platformDescription,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(

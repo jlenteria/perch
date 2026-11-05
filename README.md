@@ -8,21 +8,27 @@ app discovers TVs on the same Wi-Fi and talks to them directly.
 | Platform | Brands | Transport |
 | --- | --- | --- |
 | VIDAA | DeVant, Hisense | MQTT on tcp/36669 |
-| Android TV / Google TV | Sony, TCL, Xiaomi, Philips, Chromecast, ... | Android TV Remote v2, tls/6467 (pairing) + tls/6466 |
-| Roku | Roku TVs, TCL Roku | ECP HTTP on tcp/8060 |
+| Android TV / Google TV | Haier, Sony, TCL, Xiaomi, Philips, Chromecast, ... | Android TV Remote v2, tls/6467 (pairing) + tls/6466 |
+| Roku | Roku TVs, TCL Roku, Haier Roku | ECP HTTP on tcp/8060 |
 | Samsung Tizen | Samsung (2016+) | WebSocket tls/8002, ws/8001 |
 | LG webOS | LG | SSAP WebSocket tls/3001, ws/3000 |
+| EShare Smart TV | Haier (e.g. LE50K7500D), generic SMART TV (CVTE boards) | EShare text commands on tcp/8121 |
 
 Discovery probes each platform's ports across the local /24 subnet. TVs can also be
-added by IP address with automatic or manual platform selection. The complete port
-list per platform lives in `lib/platforms/platform_ports.dart` and is shown in About.
+added by IP address with automatic or manual platform selection. Haier models run
+Android TV, Roku or EShareServer, and the scanner picks the right one; the Haier
+shortcut assumes Android TV and the Smart TV shortcut assumes EShare. EShare keys are
+Android key codes sent as `KEYEVENT\r\n<code>\r\n\r\n`; the HTTP `keycode_control`
+endpoint on tcp/8000 answers OK but does nothing, so it is only used for the TV's
+name. The complete port list per platform lives in
+`lib/platforms/platform_ports.dart` and is shown in About.
 
 ## Architecture
 
 ```
 lib/
   core/                  platform-agnostic domain
-    models/              TvDevice, TvPlatform, RemoteKey, TvSource
+    models/              TvDevice, TvPlatform, TvBrand, RemoteKey, TvSource
     errors/              sealed TvException hierarchy
     tv_controller.dart   shared connection lifecycle + error normalisation
   platforms/             one folder per TV platform
@@ -76,6 +82,7 @@ The remote's Netflix and YouTube keys launch the app over each platform's own ch
 | Roku | ECP `POST /launch/12` (Netflix), `/launch/837` (YouTube) |
 | Samsung Tizen | `ms.channel.emit` → `ed.apps.launch` with the Tizen app ID |
 | LG webOS | SSAP `ssap://system.launcher/launch` with `netflix` / `youtube.leanback.v4` |
+| EShare | `STARTAPPEVNET` with the Android package (TV and phone builds both sent) |
 
 An app the TV reports as missing (Roku answers 404) is explained without dropping the
 session.

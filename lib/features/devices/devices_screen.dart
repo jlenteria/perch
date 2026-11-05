@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../core/app_info.dart';
 import '../../core/errors/tv_exception.dart';
+import '../../core/models/tv_brand.dart';
 import '../../core/models/tv_device.dart';
 import '../../core/models/tv_platform.dart';
 import '../../core/settings/perch_settings_scope.dart';
@@ -365,6 +366,7 @@ class _DevicesView extends StatelessWidget {
                 children: [
                   for (final platform in TvPlatform.values)
                     _PlatformTag(platform: platform),
+                  for (final brand in TvBrand.values) _BrandTag(brand: brand),
                 ],
               ),
             ], startIndex: 1),
@@ -763,6 +765,27 @@ class _PlatformTag extends StatelessWidget {
   }
 }
 
+class _BrandTag extends StatelessWidget {
+  const _BrandTag({required this.brand});
+
+  final TvBrand brand;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '${brand.label} · ${brand.fallbackPlatform.label}',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: PerchStyle.card(color: PerchColors.surface, radius: 10),
+        child: Text(
+          brand.label,
+          style: PerchStyle.mono.copyWith(color: PerchColors.textBody),
+        ),
+      ),
+    );
+  }
+}
+
 enum _DeviceAction { open, rename, remove }
 
 class _DeviceActionsSheet extends StatelessWidget {
@@ -792,7 +815,7 @@ class _DeviceActionsSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 3),
                   Text(
-                    '${device.platform.label}  ·  ${device.host}',
+                    '${device.platformDescription}  ·  ${device.host}',
                     style: PerchStyle.mono,
                   ),
                 ],

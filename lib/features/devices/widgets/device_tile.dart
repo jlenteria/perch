@@ -89,7 +89,7 @@ class DeviceTile extends StatelessWidget {
                   ),
                   const SizedBox(height: 5),
                   Text(
-                    '${device.platform.shortLabel} · ${device.host}',
+                    '${device.platformLabel} · ${device.host}',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: PerchStyle.mono,
@@ -154,7 +154,9 @@ class DeviceTile extends StatelessWidget {
 
   /// What the TV needs before it takes commands, from what is stored.
   String get _pairing => switch (device.platform) {
-    TvPlatform.vidaa || TvPlatform.roku => 'No pairing needed',
+    TvPlatform.vidaa ||
+    TvPlatform.roku ||
+    TvPlatform.eshare => 'No pairing needed',
     _ when device.credential != null => 'Paired with this device',
     TvPlatform.androidTv => 'Pairs with a code on first connect',
     _ => 'Asks for approval on first connect',
