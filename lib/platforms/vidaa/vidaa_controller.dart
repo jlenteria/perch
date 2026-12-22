@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
+import 'dart:io';
 import 'dart:math';
 
 import 'package:mqtt_client/mqtt_client.dart';
@@ -22,7 +23,9 @@ import '../../core/tv_controller.dart';
 /// `sourcelist` request on its mobile topic and applies `changesource` without
 /// replying, so this driver is the one that reads back.
 class VidaaController extends TvController {
-  VidaaController(super.device);
+  VidaaController(super.device, {this.commandPort = port});
+
+  final int commandPort;
 
   static const port = 36669;
 
@@ -118,34 +121,69 @@ class VidaaController extends TvController {
 
   @override
   Future<void> openConnection() async {
-    final clientId = 'perch-${Random().nextInt(1 << 32).toRadixString(16)}';
-    final client = MqttServerClient.withPort(device.host, clientId, port)
-      ..logging(on: false)
-      ..keepAlivePeriod = 30
-      ..connectTimeoutPeriod = 4000
-      ..setProtocolV311()
-      ..onDisconnected = _handleDisconnected;
-    _client = client;
-
-    try {
-      await client.connect(_username, _password);
-    } on NoConnectionException {
-      throw TvUnreachableException(device.host);
+    // A discovery socket may have just closed. Give a busy TV one more
+    // chance on a clean socket without stacking the library's own retries.
+    final clientId = 'perch${Random().nextInt(1 << 32).toRadixString(16)}';
+    var legacy = false;
+    for (var attempt = 0; attempt < 2; attempt++) {
+      final client =
+          MqttServerClient.withPort(
+              device.host,
+              clientId,
+              commandPort,
+              maxConnectionAttempts: 1,
+            )
+            ..keepAlivePeriod = 30
+            // These bound different waits: TCP establishment and MQTT CONNACK.
+            ..connectionTimeout = 2000
+            ..connectTimeoutPeriod = 3000;
+      if (legacy) {
+        client.setProtocolV31();
+      } else {
+        client.setProtocolV311();
+      }
+      _client = client;
+      try {
+        await client
+            .connect(_username, _password)
+            .timeout(const Duration(seconds: 5));
+        if (!identical(_client, client)) throw _connectionLost;
+        if (client.connectionStatus?.state == MqttConnectionState.connected) {
+          client.onDisconnected = _handleDisconnected;
+          client.subscribe(_replyFilter, MqttQos.atMostOnce);
+          _updates = client.updates?.listen(_handleMessages);
+          return;
+        }
+      } on SocketException {
+        if (attempt == 1) rethrow;
+      } on TimeoutException {
+        if (attempt == 1) rethrow;
+      } on NoConnectionException {
+        // A rejected CONNECT also throws. Keep its return code below.
+      }
+      final code = client.connectionStatus?.returnCode;
+      if (code == MqttConnectReturnCode.notAuthorized ||
+          code == MqttConnectReturnCode.badUsernameOrPassword) {
+        throw const TvProtocolException(
+          'The TV refused network remote access. Check its mobile remote '
+          'settings. Perch cannot pair with VIDAA models that require a client certificate.',
+          title: 'Remote access refused',
+        );
+      }
+      if (attempt == 1) {
+        throw const TvProtocolException(
+          'The VIDAA remote service did not accept the connection. Check '
+          'that the TV is awake and allows mobile remotes, then tap Retry.',
+          title: 'VIDAA connection failed',
+        );
+      }
+      legacy = code == MqttConnectReturnCode.unacceptedProtocolVersion;
+      if (!identical(_client, client)) throw _connectionLost;
+      client.disconnect();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      // Leaving the remote during the backoff cancels the second attempt.
+      if (!identical(_client, client)) throw _connectionLost;
     }
-
-    final state = client.connectionStatus;
-    if (state?.state != MqttConnectionState.connected) {
-      throw const TvProtocolException(
-        'The TV turned down the remote connection. Some newer VIDAA firmware '
-        "only accepts encrypted remotes, which Perch doesn't support yet.",
-        title: 'Connection refused',
-      );
-    }
-
-    // Listening is what makes a reply deliverable, so it has to be attached
-    // before the request that waits for one.
-    client.subscribe(_replyFilter, MqttQos.atMostOnce);
-    _updates = client.updates?.listen(_handleMessages);
   }
 
   @override
